@@ -816,6 +816,12 @@ function render(soft) {
 }
 
 /* ---------------- login ---------------- */
+const ALLOWED_USERS = [
+  { name: 'จารุเดช เปรื่องปรีชาสกุล', sid: '6901348554' }
+];
+const normName = s => String(s || '').trim().replace(/\s+/g, ' ');
+const isAllowedProfile = p => !!p && ALLOWED_USERS.some(u => normName(u.name) === normName(p.name) && u.sid === String(p.sid || '').trim().replace(/\D/g, ''));
+
 function viewLogin() {
   const p = Store.profile || {};
   const total = Data.index.reduce((a, s) => a + s.count, 0);
@@ -825,11 +831,12 @@ function viewLogin() {
       <h1 class="hero-title">ซ้อมสอบเหมือนจริง<br>ก่อนเข้าห้องสอบจริง</h1>
       <p class="muted" style="margin-bottom:22px">ข้อสอบไล่ย้อนหลัง ${Data.index.length} วิชา รวม <b class="num">${total.toLocaleString()}</b> ข้อ พร้อมเฉลยและคำอธิบาย เลือกทำทีละชุดตามภาคการศึกษา หรือสุ่มคละจากคลังข้อสอบ</p>
       <form id="loginForm" autocomplete="off">
-        <div class="field"><label for="fName">ชื่อ–นามสกุล</label><input class="input" id="fName" maxlength="60" placeholder="เช่น สมชาย ใจดี" value="${esc(p.name || '')}" required></div>
-        <div class="field"><label for="fSid">รหัสนักศึกษา <span class="muted small">(ไม่บังคับ ใช้แสดงบนหน้าจอสอบเท่านั้น)</span></label><input class="input mono" id="fSid" inputmode="numeric" maxlength="10" placeholder="10 หลัก" value="${esc(p.sid || '')}"></div>
+        <div class="field"><label for="fName">ชื่อ–นามสกุล</label><input class="input" id="fName" maxlength="60" placeholder="เช่น จารุเดช เปรื่องปรีชาสกุล" value="${esc(p.name || '')}" required></div>
+        <div class="field"><label for="fSid">รหัสนักศึกษา <span class="muted small">(จำเป็นต้องตรงกับรายชื่อที่ได้รับอนุญาต)</span></label><input class="input mono" id="fSid" inputmode="numeric" maxlength="10" placeholder="10 หลัก" value="${esc(p.sid || '')}" required></div>
+        <div id="loginErr" class="small" style="color:var(--bad);margin:0 0 12px;display:none"></div>
         <button class="btn primary" style="width:100%;padding:12px" type="submit">เข้าสู่ห้องสอบ</button>
       </form>
-      <p class="notice" style="margin-top:18px">หน้านี้เป็นแบบจำลองสำหรับฝึกซ้อม ไม่ได้เชื่อมกับระบบของมหาวิทยาลัย และไม่มีการขอรหัสผ่าน</p>
+      <p class="notice" style="margin-top:18px">หน้านี้จำกัดสิทธิ์เฉพาะผู้มีรายชื่อที่อนุญาตเท่านั้น</p>
     </section>
     <section class="sheet card">
       <div class="eyebrow">ขั้นตอนเหมือนวันสอบ</div>
@@ -846,8 +853,15 @@ function viewLogin() {
   </div></main>`;
   $('#loginForm').addEventListener('submit', e => {
     e.preventDefault();
-    const name = $('#fName').value.trim(); if (!name) return;
-    Store.profile = { name, sid: $('#fSid').value.trim().replace(/\D/g, '') };
+    const name = normName($('#fName').value);
+    const sid = $('#fSid').value.trim().replace(/\D/g, '');
+    if (!isAllowedProfile({ name, sid })) {
+      const err = $('#loginErr');
+      err.textContent = 'ชื่อ–นามสกุล หรือรหัสนักศึกษาไม่ตรงกับรายชื่อที่ได้รับอนุญาต';
+      err.style.display = 'block';
+      return;
+    }
+    Store.profile = { name, sid };
     Store.save('profile');
     go('home');
   });
@@ -1811,7 +1825,7 @@ document.addEventListener('keydown', e => {
 (async () => {
   try { await Data.loadIndex(); }
   catch { app.innerHTML = '<div class="wrap loading">โหลดข้อมูลข้อสอบไม่สำเร็จ ลองรีเฟรชหน้า</div>'; return; }
-  state.view = Store.profile ? 'home' : 'login';
+  state.view = isAllowedProfile(Store.profile) ? 'home' : 'login';
   render();
   Store.init();
   Exams.init();
