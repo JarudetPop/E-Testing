@@ -1,6 +1,6 @@
 <!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style><script>
 (function () {
-  const CDN_BASE = "https://cdn.jsdelivr.net/gh/Pop33789/E-Testing@main/data/";
+  const CDN_BASE = "https://cdn.jsdelivr.net/gh/JarudetPop/E-Testing@main/data/";
   const origFetch = window.fetch.bind(window);
   window.fetch = function (input, init) {
     const url = typeof input === 'string' ? input : (input && input.url) || '';
@@ -455,7 +455,7 @@ const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { c
 const paras = t => esc(t || '').split('\n').filter(Boolean).map(l => `<p>${l}</p>`).join('');
 const parasKw = (t, hl) => paras(t).replace(/⟦([^⟧]+)⟧/g, (m, w) => `<b class="kw${hl && w.toLowerCase() === String(hl).toLowerCase() ? ' on' : ''}">${w}</b>`);
 const stemHtml = q => q.hl ? esc(q.q).replace(/“([^”]+)”/, (m, w) => `“<b class="kw on">${w}</b>”`) : esc(q.q);
-const thaiTerm = sid => { if (/-EX$/.test(sid)) return 'แบบฝึกหัดท้ายบท'; { const v = sid.match(/-VOC(\d+)$/); if (v) return 'Vocabulary จำลอง ชุด ' + v[1]; } { const v = sid.match(/-SP(\d+)$/); if (v) return 'Seen Passage ตามหนังสือ Unit ' + v[1]; } const m = sid.match(/-(\d{4})-(\w+)$/); if (!m) return sid; const t = m[2].replace('b',''); return (t === 'S' ? 'ฤดูร้อน' : 'ภาค ' + t) + '/' + m[1]; };
+const thaiTerm = sid => { if (/-EX$/.test(sid)) return 'แบบฝึกหัดท้ายบท'; { const v = sid.match(/-MOCK(\d+)$/); if (v) return 'ข้อสอบจำลองคู่ขนาน ชุดที่ ' + v[1]; } { const v = sid.match(/-VOC(\d+)$/); if (v) return 'Vocabulary จำลอง ชุด ' + v[1]; } { const v = sid.match(/-SP(\d+)$/); if (v) return 'Seen Passage ตามหนังสือ Unit ' + v[1]; } const m = sid.match(/-(\d{4})-(\w+)$/); if (!m) return sid; const t = m[2].replace('b',''); return (t === 'S' ? 'ฤดูร้อน' : 'ภาค ' + t) + '/' + m[1]; };
 function toast(msg) { const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.remove(), 2400); }
 function lsGet(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } }
 function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
@@ -916,8 +916,8 @@ async function openSubject(code) {
   go('setup', { code });
 }
 function sessGroups(list) {
-  const kinds = [['real', null], ['EX', 'แบบฝึกหัดท้ายบท'], ['VOC', 'Vocabulary จำลอง (ติวเตอร์ออกเอง)'], ['SP', 'Seen Passage ตามหนังสือ · เนื้อเรื่องจากตำราทุก Unit (ติวเตอร์ออกข้อสอบเอง)']];
-  const kindOf = id => /-EX$/.test(id) ? 'EX' : /-VOC\d+$/.test(id) ? 'VOC' : /-SP\d+$/.test(id) ? 'SP' : 'real';
+  const kinds = [['real', null], ['MOCK', 'ข้อสอบจำลองคู่ขนานเต็มชุด (ครบทุกพาร์ท · อิงเนื้อหาต้นฉบับ)'], ['EX', 'แบบฝึกหัดท้ายบท'], ['VOC', 'Vocabulary จำลอง (ติวเตอร์ออกเอง)'], ['SP', 'Seen Passage ตามหนังสือ · เนื้อเรื่องจากตำราทุก Unit (ติวเตอร์ออกข้อสอบเอง)']];
+  const kindOf = id => /-MOCK\d+$/.test(id) ? 'MOCK' : /-EX$/.test(id) ? 'EX' : /-VOC\d+$/.test(id) ? 'VOC' : /-SP\d+$/.test(id) ? 'SP' : 'real';
   const out = kinds.map(([k, h]) => ({ h, list: list.filter(s => kindOf(s.id) === k) })).filter(g => g.list.length);
   if (out.length > 1 && !out[0].h) out[0].h = 'ข้อสอบจริงรายภาค';
   return out;
@@ -989,11 +989,11 @@ function poolInfo(d, su) {
   for (const q of all) { if (q.g) { if (g.has(q.g)) continue; g.add(q.g); } uniq++; if (q.seen >= 2) rep++; }
   return { uniq, rep };
 }
-const isRealSess = s => !/-(EX|VOC\d+|SP\d+)$/.test(s.id);
+const isRealSess = s => !/-(EX|VOC\d+|SP\d+|MOCK\d+)$/.test(s.id);
 function yearOf(id) { const m = id.match(/-(\d{4})-/); return m ? m[1] : ''; }
 function yearsOf(d) { return [...new Set(d.sessions.filter(isRealSess).map(s => yearOf(s.id)).filter(Boolean))].sort((a, b) => b - a); }
 // su.year = '' means all years; a chosen year keeps only that year's real exam sessions
-function yearOk(su, sid) { return !su.year || (yearOf(sid) === su.year && !/-(EX|VOC\d+|SP\d+)$/.test(sid)); }
+function yearOk(su, sid) { return !su.year || (yearOf(sid) === su.year && !/-(EX|VOC\d+|SP\d+|MOCK\d+)$/.test(sid)); }
 function viewSetup() {
   const d = Data.cache[state.code], su = state.setup;
   const pi = poolInfo(d, su);
@@ -1495,7 +1495,7 @@ function miniQ(qid, k) {
   const q = e.q, a = miniAns[qid];
   const ch = q.c.map((c, i) => { const v = i + 1; let cls = '', tag = ''; if (a) { if (isKey(q, v)) { cls = 'right'; tag = 'เฉลย'; } else if (v === a) { cls = 'wrong'; tag = 'ที่เลือก'; } }
     return `<button class="choice ${cls}" data-act="miniPick" data-q="${esc(qid)}" data-k="${k}" data-v="${v}" ${a ? 'disabled' : ''}><span class="bub">${v}</span><span>${esc(c)}</span><span class="tag">${tag}</span></button>`; }).join('');
-  return `<div class="mq" id="mq${k}"><div class="small muted" style="margin-bottom:6px">${/-(EX|VOC\d+|SP\d+)$/.test(q.sid) ? '' : 'ข้อสอบจริง '}${esc(thaiTerm(q.sid))} ข้อ ${q.n}${q.seen ? ` · <span class="chip gold">ออกซ้ำ ${q.seen} ภาค</span>` : ''}</div>
+  return `<div class="mq" id="mq${k}"><div class="small muted" style="margin-bottom:6px">${/-(EX|VOC\d+|SP\d+|MOCK\d+)$/.test(q.sid) ? '' : 'ข้อสอบจริง '}${esc(thaiTerm(q.sid))} ข้อ ${q.n}${q.seen ? ` · <span class="chip gold">ออกซ้ำ ${q.seen} ภาค</span>` : ''}</div>
     ${ctxHtml(e, !!a)}<div class="stem">${stemHtml(q)}</div><div class="choices">${ch}</div>
     ${a ? `<div class="feedback ${isOk(q, a) ? 'ok' : 'bad'}" style="margin-top:12px"><div class="fh">${isOk(q, a) ? 'ถูกต้อง' : 'ยังไม่ถูก — เฉลย' + keyLabel(q)}${fixChips(q)}</div><div class="fb">${explHtml(e)}</div></div>` : ''}</div>`;
 }

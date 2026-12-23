@@ -58,7 +58,7 @@ const bundled = html.slice(0, headCloseIdx) + loaderScript + '\n' + html.slice(h
 fs.mkdirSync(outDir, { recursive: true });
 fs.writeFileSync(outFile, bundled, 'utf8');
 
-const cdnBase = 'https://cdn.jsdelivr.net/gh/Pop33789/E-Testing@main/data/';
+const cdnBase = 'https://cdn.jsdelivr.net/gh/JarudetPop/E-Testing@main/data/';
 const canvasOutFile = path.join(outDir, 'etest-gemini-canvas.html');
 const canvasLoader = `<script>
 (function () {
