@@ -1081,6 +1081,7 @@ function viewInstructions() {
     </div>
     <ol>
       <li>ข้อสอบเป็นแบบปรนัย เลือกคำตอบที่ถูกต้องที่สุดเพียงคำตอบเดียว</li>
+      <li>ระบบจะ<b>สลับลำดับตัวเลือกอัตโนมัติ</b>ในแต่ละครั้งเพื่อป้องกันการจำตำแหน่งตัวเลือก (ยกเว้นตัวเลือกประเภท “ถูกทุกข้อ / ไม่มีข้อใดถูก” และตัวเลือกที่อ้างอิงข้ออื่น เช่น “ถูกเฉพาะข้อ…” หรือ “ถูกทั้งข้อ 1 และ 2”)</li>
       ${su.mode === 'exam' ? `<li>เวลาจะนับถอยหลังทันทีที่กดเริ่ม เมื่อหมดเวลา ระบบจะส่งคำตอบให้อัตโนมัติ</li>
       <li>เปลี่ยนคำตอบได้จนกว่าจะกด <b>ส่งคำตอบ</b> ข้อที่ไม่แน่ใจกด <b>ทำเครื่องหมาย</b> ไว้กลับมาดูทีหลัง</li>` :
       su.mode === 'read' ? '<li>โหมดนี้แสดงคำตอบที่ถูกทุกข้อ ใช้อ่านทบทวน ไม่บันทึกคะแนน</li>' :
@@ -1093,13 +1094,51 @@ function viewInstructions() {
   $('#ack').addEventListener('change', e => { $('#startBtn').disabled = !e.target.checked; });
 }
 
+/* ---------------- choice shuffling ---------------- */
+// Choices that refer to specific option positions/labels (e.g. "ถูกทั้งข้อ 1 และ 2", "ถูกเฉพาะข้อ ก.", "ข้อ ก ข และ ค", "Both 1 and 2 are correct")
+// require keeping the entire question's choices in their original order so cross-references remain valid.
+const CROSS_REF_CHOICE_RE = /(?:ถูก|ผิด|เฉพาะ|ทั้ง|ตัวเลือก(?:ที่)?)\s*(?:เฉพาะ\s*|ทั้ง\s*)?(?:ข้อ(?:ที่)?\s*|ตัวเลือก(?:ที่)?\s*)?[1-4กขคงabcd]\.?(?:\s*(?:,|-|–|—|ถึง|และ|หรือ|กับ|and|or|&|\s)\s*(?:ข้อ(?:ที่)?\s*)?[1-4กขคงabcd]\.?(?=\s|$|[.,)]|ถูก|ผิด|กล่าว|เท่านั้น))+|^(?:ข้อ(?:ที่)?|ตัวเลือก(?:ที่)?)\s*[1-4กขคง]\.?(?:\s*(?:,|-|–|—|ถึง|และ|หรือ|กับ|\s)\s*[1-4กขคง]\.?(?=\s|$|[.,)]|ถูก|ผิด|กล่าว|เท่านั้น))+|(?:ถูก|ผิด)?เฉพาะ\s*(?:ข้อ|ตัวเลือก)\s*[1-4กขคงabcd]|^[1-4กขคง]\.?\s*(?:และ|หรือ|กับ|,)\s*[1-4กขคง]\.?\s*(?:ถูก|ผิด|เท่านั้น)$|\bboth\s+(?:choices?\s+|options?\s+)?\(?[1-4a-d]\)?\s+and\s+\(?[1-4a-d]\)?\b|\b[1-4a-d]\s*(?:,|and|or|&)\s*[1-4a-d]\s+(?:are|is)\s+(?:correct|right|true|wrong|false)\b|\bonly\s+(?:choices?|options?)?\s*\(?[1-4a-d]\)?(?:\s*(?:,|and|or|&)\s*\(?[1-4a-d]\)?)?\s*(?:(?:is|are)\s+(?:correct|right|true))?$/i;
+
+// Standalone all/none meta choices (e.g. "ถูกทุกข้อ", "ผิดทุกข้อ", "ไม่มีข้อใดถูก", "All are correct", "None is correct")
+// stay pinned at their original slot while the remaining content choices are shuffled around them.
+const PIN_CHOICE_RE = /^(?:ถูกทุก(?:ทุก)?ข้อ(?:ที่กล่าวมา(?:ข้างต้น|ทั้งหมด)?)?|ถูกทั้งหมด(?:ทุกข้อ|ที่กล่าวมา)?|ถูกหมด(?:ทุกข้อ)?|ผิดทุก(?:ทุก)?ข้อ(?:ที่กล่าวมา(?:ข้างต้น|ทั้งหมด)?)?|ผิดทั้งหมด(?:ทุกข้อ|ที่กล่าวมา)?|ผิดหมด(?:ทุกข้อ)?|ไม่มีข้อ(?:ใด)?(?:ที่)?ถูก(?:ต้อง)?|ไม่มีคำตอบ(?:ใด)?(?:ที่)?ถูก(?:ต้อง)?|ไม่มีตัวเลือก(?:ใด)?(?:ที่)?ถูก(?:ต้อง)?|ทุกข้อ(?:ที่กล่าวมา)?(?:กล่าว)?(?:ถูก|ผิด)(?:ต้อง)?(?:ทั้งหมด)?|ทุกตัวเลือก(?:ถูก|ผิด)(?:ต้อง)?|กล่าว(?:ถูก|ผิด)(?:ต้อง)?ทุกข้อ|all\s+(?:of\s+the\s+(?:above|choices|options)\s+|choices\s+|options\s+)?are\s+(?:correct|true|right)\.?|all\s+of\s+(?:the\s+)?(?:above|these|choices|options)\.?|none\s+(?:of\s+the\s+(?:above|choices|options)\s+|of\s+these\s+)?(?:is|are)\s+(?:correct|true|right)\.?|none\s+of\s+(?:the\s+)?(?:above|these|choices|options)\.?)$/i;
+
+const EXPL_REF_NUM_RE = /(?:คำตอบที่ถูก(?:ต้อง)?คือข้อ|เฉลยข้อ|ตอบข้อ|ตัวเลือก(?:ที่)?\s*[1-4]|ข้อ\s*[1-4]\s*(?:ถูก|ผิด|หมายถึง|คือ)|choice\s*[1-4a-d])/i;
+
+function buildChoiceOrder(q) {
+  const cs = (q && q.c ? q.c : []).map(x => String(x ?? '').trim());
+  const ident = cs.map((_, idx) => idx);
+  if (cs.length <= 1) return ident;
+  if (cs.length === 2 && ((cs[0] === 'ถูก' && cs[1] === 'ผิด') || (cs[0] === 'ใช่' && cs[1] === 'ไม่ใช่') || (/^true$/i.test(cs[0]) && /^false$/i.test(cs[1])))) return ident;
+  if (cs.some(c => CROSS_REF_CHOICE_RE.test(c))) return ident;
+  const movableSlots = [], movableVals = [];
+  cs.forEach((c, idx) => {
+    if (!PIN_CHOICE_RE.test(c)) { movableSlots.push(idx); movableVals.push(idx); }
+  });
+  if (movableVals.length <= 1) return ident;
+  const mixed = shuffle(movableVals);
+  const out = ident.slice();
+  movableSlots.forEach((slot, k) => { out[slot] = mixed[k]; });
+  return out;
+}
+const isIdentityOrd = ord => !ord || ord.every((v, idx) => v === idx);
+const ordOf = (ex, i) => (ex && ex.ords && ex.ords[i]) || null;
+const origChoice = (ord, v) => (ord && v >= 1 && v <= ord.length) ? ord[v - 1] + 1 : v;
+const dispChoice = (ord, origV) => { if (!ord || origV == null) return origV; const k = ord.indexOf(origV - 1); return k >= 0 ? k + 1 : origV; };
+const choicesInOrder = (q, ord) => (ord && ord.length === q.c.length) ? ord.map(idx => q.c[idx]) : q.c;
+
 /* ---------------- exam ---------------- */
 function startExam() {
   const d = Data.cache[state.code], su = state.setup, plan = state.plan;
   const n = plan.items.length;
+  const ords = {};
+  plan.items.forEach((id, i) => {
+    const entry = d.byId[id];
+    if (entry && entry.q && entry.q.c) ords[i] = buildChoiceOrder(entry.q);
+  });
   state.exam = {
     code: d.code, mode: su.mode, label: plan.label, set: su.source === 'set' ? su.sel : su.source,
-    id: 'x' + Date.now().toString(36), items: plan.items, answers: {}, flags: {}, cur: 0, start: Date.now(),
+    id: 'x' + Date.now().toString(36), items: plan.items, ords, answers: {}, flags: {}, cur: 0, start: Date.now(),
     limit: su.mode === 'exam' ? (su.mins || Math.max(5, n)) * 60 : 0, done: false
   };
   saveLive(); go('exam'); startTick();
@@ -1110,7 +1149,7 @@ function saveLive() {
   ex.savedAt = Date.now(); Store.lives[liveKey(ex)] = { exam: ex, setup: state.setup };
   const answered = Object.keys(ex.answers || {}).length;
   if (answered && ex.mode !== 'read' && ex.id) {
-    const correct = Object.entries(ex.answers).filter(([i, a]) => { const r = qOf(ex.items[i]); return r && isOk(r.q, a); }).length;
+    const correct = Object.entries(ex.answers).filter(([i, a]) => { const r = qOf(ex.items[i]); return r && isOk(r.q, a, ordOf(ex, i)); }).length;
     const old = Store.history.find(x => x.sid === ex.id);
     const item = { ts: old ? old.ts : ex.start, sid: ex.id, partial: true, code: ex.code, set: ex.set, label: ex.label, mode: ex.mode, n: ex.items.length, answered, correct, pct: correct / answered * 100, dur: Math.round((Date.now() - ex.start) / 1000) };
     if (old) Object.assign(old, item), Store.save('history'); else Store.addHistory(item);
@@ -1147,19 +1186,29 @@ function startTick() {
     } else el.querySelector('.t').textContent = fmtDur(used);
   }, 1000);
 }
-function qOf(id) { return Data.cache[state.exam.code].byId[id]; }
-function isKey(q, v) { return v === q.a || (q.acc || []).includes(v); }
-function isOk(q, a) { return a != null && isKey(q, a); }
-function keyLabel(q) { return q.acc ? 'ข้อ ' + q.acc.join(' หรือ ') : 'ข้อ ' + q.a; }
+function qOf(id) {
+  const code = (state.exam && state.exam.code) || (state.result && state.result.ex && state.result.ex.code) || state.code || String(id).split('-')[0];
+  return Data.cache[code].byId[id];
+}
+function isKey(q, v, ord) { const ov = origChoice(ord, v); return ov === q.a || (q.acc || []).includes(ov); }
+function isOk(q, a, ord) { return a != null && isKey(q, a, ord); }
+function keyLabel(q, ord) {
+  if (q.acc) return 'ข้อ ' + q.acc.map(ov => dispChoice(ord, ov)).sort((x, y) => x - y).join(' หรือ ');
+  return 'ข้อ ' + dispChoice(ord, q.a);
+}
 function fixChips(q) {
   return (q.fix ? '<span class="chip bad" title="ติวเตอร์ตรวจแล้วพบว่าเฉลยในชีทผิด">แก้เฉลยจากชีท</span>' : '')
     + (q.acc ? `<span class="chip" title="ข้อนี้มีคำตอบที่ถูกมากกว่า 1 ข้อ">ถูกได้ ${q.acc.length} ข้อ</span>` : '')
     + (q.note && !q.fix ? '<span class="chip gold">ข้อควรระวัง</span>' : '');
 }
-function fixNoteHtml(q) {
+function fixNoteHtml(q, ord) {
   let h = '';
-  if (q.fix) h += `<div class="fixnote bad"><b>ติวเตอร์แก้เฉลย:</b> ชีทเดิมเฉลยข้อ ${q.sa} แต่ที่ถูกคือข้อ ${q.a} — ${esc(q.fix)}</div>`;
-  if (q.acc) h += `<div class="fixnote"><b>ข้อนี้ตอบได้ ${q.acc.length} ข้อ (${q.acc.join(' หรือ ')}):</b> ${esc(q.multi || '')}${q.sa ? ` (ชีทเดิมเฉลยข้อ ${q.sa})` : ''}</div>`;
+  const da = dispChoice(ord, q.a), dsa = q.sa ? dispChoice(ord, q.sa) : null;
+  if (q.fix) h += `<div class="fixnote bad"><b>ติวเตอร์แก้เฉลย:</b> ชีทเดิมเฉลยข้อ ${dsa ?? q.sa} แต่ที่ถูกคือข้อ ${da} — ${esc(q.fix)}</div>`;
+  if (q.acc) {
+    const dacc = q.acc.map(ov => dispChoice(ord, ov)).sort((x, y) => x - y);
+    h += `<div class="fixnote"><b>ข้อนี้ตอบได้ ${q.acc.length} ข้อ (${dacc.join(' หรือ ')}):</b> ${esc(q.multi || '')}${dsa ? ` (ชีทเดิมเฉลยข้อ ${dsa})` : ''}</div>`;
+  }
   if (q.note) h += `<div class="fixnote gold"><b>ข้อควรระวัง:</b> ${esc(q.note)}</div>`;
   if (q.restored) h += `<div class="fixnote"><b>หมายเหตุ:</b> ข้อนี้ในชีทต้นฉบับพิมพ์ติดอยู่ในคำอธิบายของข้อก่อนหน้า ติวเตอร์แยกออกมาให้เป็นข้อของตัวเอง</div>`;
   return h;
@@ -1168,7 +1217,7 @@ function navGrid(ex) {
   return ex.items.map((id, i) => {
     const a = ex.answers[i]; let cls = '';
     if (a != null) {
-      if (ex.mode === 'practice') cls = isOk(qOf(id).q, a) ? 'ok' : 'bad';
+      if (ex.mode === 'practice') cls = isOk(qOf(id).q, a, ordOf(ex, i)) ? 'ok' : 'bad';
       else if (ex.mode === 'exam') cls = 'ans';
     }
     if (ex.mode === 'read') cls = '';
@@ -1178,7 +1227,7 @@ function navGrid(ex) {
 function navCounts(ex) {
   const answered = Object.keys(ex.answers).length;
   if (ex.mode === 'practice') {
-    const right = Object.entries(ex.answers).filter(([i, a]) => isOk(qOf(ex.items[i]).q, a)).length;
+    const right = Object.entries(ex.answers).filter(([i, a]) => isOk(qOf(ex.items[i]).q, a, ordOf(ex, i))).length;
     return `<div class="counts"><div><b class="num" style="color:var(--ok)">${right}</b><small>ถูก</small></div><div><b class="num" style="color:var(--bad)">${answered - right}</b><small>ผิด</small></div><div><b class="num">${ex.items.length - answered}</b><small>เหลือ</small></div></div>`;
   }
   return `<div class="counts"><div><b class="num">${answered}</b><small>ตอบแล้ว</small></div><div><b class="num">${ex.items.length - answered}</b><small>ยังไม่ตอบ</small></div><div><b class="num">${Object.values(ex.flags).filter(Boolean).length}</b><small>ทำเครื่องหมาย</small></div></div>`;
@@ -1196,9 +1245,12 @@ function ctxHtml(entry, revealed) {
   }
   return h;
 }
-function explHtml(entry) {
-  const { q, s } = entry; const d = Data.cache[q.sid.split('-')[0]];
-  let h = fixNoteHtml(q) + `<div class="expl"><div class="lbl">คำอธิบาย</div>${q.e ? paras(q.e) : '<p class="muted">ชีทไม่มีคำอธิบายสำหรับข้อนี้ — กดให้ AI ติวเพื่อดูเหตุผล</p>'}</div>`;
+function explHtml(entry, ord) {
+  const { q, s } = entry;
+  const ordNote = (!isIdentityOrd(ord) && q.e && EXPL_REF_NUM_RE.test(q.e))
+    ? `<p class="small muted" style="margin-top:6px">* หมายเหตุ: ระบบสลับลำดับตัวเลือกแล้ว เลขตัวเลือกที่กล่าวถึงในคำอธิบายชีทต้นฉบับอาจเป็นลำดับเดิม (คำตอบที่ถูกคือ “${esc(q.c[q.a - 1])}”)</p>`
+    : '';
+  let h = fixNoteHtml(q, ord) + `<div class="expl"><div class="lbl">คำอธิบาย</div>${q.e ? paras(q.e) + ordNote : '<p class="muted">ชีทไม่มีคำอธิบายสำหรับข้อนี้ — กดให้ AI ติวเพื่อดูเหตุผล</p>'}</div>`;
   if (q.ref) {
     const r = s.questions.find(x => x.n === q.ref);
     if (r && r.e) h += `<details class="ctx"><summary>คำอธิบายข้อ ${q.ref} ที่อ้างถึง</summary><div class="body">${paras(r.e)}</div></details>`;
@@ -1211,21 +1263,21 @@ function explHtml(entry) {
   return h;
 }
 function questionHtml(ex) {
-  const i = ex.cur, entry = qOf(ex.items[i]), q = entry.q;
+  const i = ex.cur, entry = qOf(ex.items[i]), q = entry.q, ord = ordOf(ex, i);
   const a = ex.answers[i];
   const reveal = ex.mode === 'read' || (ex.mode === 'practice' && a != null);
-  const choices = q.c.map((c, k) => {
+  const choices = choicesInOrder(q, ord).map((c, k) => {
     const v = k + 1; let cls = '', tag = '';
-    if (reveal) { if (isKey(q, v)) { cls = 'right'; tag = 'เฉลย'; } else if (v === a) { cls = 'wrong'; tag = 'ที่เลือก'; } }
+    if (reveal) { if (isKey(q, v, ord)) { cls = 'right'; tag = 'เฉลย'; } else if (v === a) { cls = 'wrong'; tag = 'ที่เลือก'; } }
     return `<button class="choice ${cls}" role="radio" aria-checked="${a === v}" data-act="choose" data-v="${v}" ${reveal ? 'disabled' : ''}><span class="bub">${v}</span><span>${esc(c)}</span><span class="tag">${tag}</span></button>`;
   }).join('');
   let fb = '';
   if (reveal) {
-    const ok = isOk(q, a);
+    const ok = isOk(q, a, ord);
     const kind = ex.mode === 'read' ? 'neutral' : ok ? 'ok' : 'bad';
-    const head = ex.mode === 'read' ? `เฉลย ${keyLabel(q)}` : ok ? `ถูกต้อง — ข้อ ${a}` : `ยังไม่ถูก — คำตอบที่ถูกคือ${keyLabel(q)}`;
+    const head = ex.mode === 'read' ? `เฉลย ${keyLabel(q, ord)}` : ok ? `ถูกต้อง — ข้อ ${a}` : `ยังไม่ถูก — คำตอบที่ถูกคือ${keyLabel(q, ord)}`;
     fb = `<div class="feedback ${kind}"><div class="fh">${head}${q.seen ? `<span class="chip gold num">ออกซ้ำ ${q.seen} ภาค</span>` : ''}${q.mock ? '<span class="chip gold" title="ไม่ใช่ข้อสอบจริง ติวเตอร์แต่งจากชีทคำศัพท์">ข้อสอบจำลอง</span>' : ''}${q.inf ? '<span class="chip" title="ชีทต้นฉบับไม่มีเฉลยข้อนี้">เฉลยโดยติวเตอร์</span>' : ''}${fixChips(q)}</div>
-      <div class="fb">${explHtml(entry)}${aiBlock(q, a)}</div></div>`;
+      <div class="fb">${explHtml(entry, ord)}${aiBlock(q, a, ord)}</div></div>`;
   }
   const meta = [`<span class="chip">${esc(thaiTerm(q.sid))} · ข้อ ${q.n}</span>`];
   if (q.part) meta.push(`<span class="chip">${esc(q.part.replace(/\s*\(.*\)/, ''))}</span>`);
@@ -1242,8 +1294,13 @@ function questionHtml(ex) {
   </article>`;
 }
 const aiMem = {};
-function aiBlock(q, a) {
-  const key = q.id + '|' + (a || 0);
+const aiKey = (q, a, ord) => q.id + '|' + (a || 0) + (!isIdentityOrd(ord) ? '|' + ord.join('') : '');
+function parseAiKey(key) {
+  const [qid, aStr, ordStr] = String(key).split('|');
+  return { qid, a: +aStr || null, ord: ordStr ? [...ordStr].map(Number) : null };
+}
+function aiBlock(q, a, ord) {
+  const key = aiKey(q, a, ord);
   const m = aiMem[key];
   if (m && (m.text || m.loading || m.err)) {
     return `<div class="aibox" data-aikey="${esc(key)}"><div class="lbl eyebrow" style="margin-bottom:6px">ติวเตอร์ AI</div>
@@ -1255,9 +1312,10 @@ function aiBlock(q, a) {
   if (!AI.ok) return `<p class="small muted">${AI.denied ? AI.errText({ code: 'not_granted' }) : 'เปิดหน้านี้ใน Claude เพื่อให้ AI ติวเพิ่มรายข้อ'}</p>`;
   return `<div class="row"><button class="btn gold sm" data-act="aiExplain" data-key="${esc(key)}">ให้ AI ติวข้อนี้แบบละเอียด</button><span class="small muted">อธิบายทุกตัวเลือก พร้อมเทคนิคจำ</span></div>`;
 }
-function aiPrompt(q, a) {
+function aiPrompt(q, a, ord) {
   const d = Data.cache[q.sid.split('-')[0]];
   const s = d.byId[q.id].s;
+  const dispC = choicesInOrder(q, ord), da = dispChoice(ord, q.a), dsa = q.sa ? dispChoice(ord, q.sa) : null;
   let ctx = '';
   if (q.p != null && s.passages[q.p]) ctx = `\nเนื้อเรื่องประกอบ (ย่อ):\n${s.passages[q.p].en.replace(/[⟦⟧]/g, '').slice(0, 2500)}\n`;
   if (q.x != null && s.ctx[q.x]) ctx += `\nข้อมูลประกอบโจทย์: ${s.ctx[q.x].note}\n${s.ctx[q.x].text || ''}\n`;
@@ -1265,29 +1323,29 @@ function aiPrompt(q, a) {
 อธิบายข้อสอบต่อไปนี้เป็นภาษาไทย กระชับแต่ละเอียดพอให้เข้าใจจริง ใช้ markdown แบบง่าย (หัวข้อด้วย ###, รายการด้วย -, ตัวหนาด้วย **)
 ${ctx}
 โจทย์: ${q.q}
-${q.c.map((c, i) => `${i + 1}. ${c}`).join('\n')}
-เฉลย: ${keyLabel(q)}${q.fix ? ` (ติวเตอร์แก้จากชีทที่เฉลยข้อ ${q.sa} เพราะ: ${q.fix})` : ''}${q.acc ? ` (ถูกได้หลายข้อ: ${q.multi || ''})` : ''}${q.note ? `\nข้อควรระวัง: ${q.note}` : ''}
+${dispC.map((c, i) => `${i + 1}. ${c}`).join('\n')}
+เฉลย: ${keyLabel(q, ord)}${q.fix ? ` (ติวเตอร์แก้จากชีทที่เฉลยข้อ ${dsa ?? q.sa} เพราะ: ${q.fix})` : ''}${q.acc ? ` (ถูกได้หลายข้อ: ${q.multi || ''})` : ''}${q.note ? `\nข้อควรระวัง: ${q.note}` : ''}
 คำอธิบายในชีท: ${(q.e || '-').slice(0, 1500)}
-${a && !isOk(q, a) ? `นักศึกษาเลือกข้อ ${a} ซึ่งผิด ช่วยชี้ว่าความเข้าใจผิดน่าจะอยู่ตรงไหน` : ''}
+${a && !isOk(q, a, ord) ? `นักศึกษาเลือกข้อ ${a} ซึ่งผิด ช่วยชี้ว่าความเข้าใจผิดน่าจะอยู่ตรงไหน` : ''}
 
 ตอบตามโครงนี้:
 ### แก่นของข้อนี้
-### ทำไมข้อ ${q.a} ถูก
+### ทำไมข้อ ${da} ถูก
 ### ตัวเลือกอื่นผิดเพราะอะไร (ไล่ทีละข้อ)
 ### เทคนิคจำ / คีย์เวิร์ดที่ข้อสอบชอบใช้
 ### ลองทบทวน: ตั้งคำถามสั้น 1 ข้อในประเด็นเดียวกัน พร้อมเฉลยไว้บรรทัดท้าย
 ยึดตามเฉลยจากชีทเป็นหลัก ถ้าเห็นว่าเฉลยในชีทน่าสงสัยให้บอกตรง ๆ ในบรรทัดสุดท้ายพร้อมเหตุผล`;
 }
 async function runAI(key, followUp) {
-  const [qid, aStr] = key.split('|'); const a = +aStr || null;
+  const { qid, a, ord } = parseAiKey(key);
   const code = qid.split('-')[0]; const q = Data.cache[code].byId[qid].q;
   const m = aiMem[key] || (aiMem[key] = { text: '', msgs: [] });
   let input;
   if (followUp) {
-    m.msgs = m.msgs.length ? m.msgs : [{ role: 'user', content: aiPrompt(q, a) }, { role: 'assistant', content: m.text }];
+    m.msgs = m.msgs.length ? m.msgs : [{ role: 'user', content: aiPrompt(q, a, ord) }, { role: 'assistant', content: m.text }];
     m.msgs.push({ role: 'user', content: followUp });
     m.prev = m.text; input = m.msgs.slice();
-  } else input = aiPrompt(q, a);
+  } else input = aiPrompt(q, a, ord);
   m.loading = true; m.err = ''; if (!followUp) m.text = '';
   refreshAI(key);
   try {
@@ -1300,7 +1358,7 @@ async function runAI(key, followUp) {
 }
 function refreshAI(key) {
   if (state.view === 'exam') { const art = $('.qcard'); if (art) { renderExamBody(true); } }
-  else if (state.view === 'result') { const box = document.querySelector(`[data-aislot="${CSS.escape(key)}"]`); if (box) { const [qid, a] = key.split('|'); box.innerHTML = aiBlock(Data.cache[qid.split('-')[0]].byId[qid].q, +a || null); } }
+  else if (state.view === 'result') { const box = document.querySelector(`[data-aislot="${CSS.escape(key)}"]`); if (box) { const { qid, a, ord } = parseAiKey(key); box.innerHTML = aiBlock(Data.cache[qid.split('-')[0]].byId[qid].q, a, ord); } }
 }
 function viewExam() {
   const ex = state.exam, d = Data.cache[ex.code];
@@ -1332,10 +1390,10 @@ function renderExamBody(keepScroll) {
 }
 function choose(v) {
   const ex = state.exam; if (!ex || ex.done || ex.mode === 'read') return;
-  const i = ex.cur; const q = qOf(ex.items[i]).q;
+  const i = ex.cur; const q = qOf(ex.items[i]).q, ord = ordOf(ex, i);
   if (ex.mode === 'practice') {
     if (ex.answers[i] != null) return;
-    ex.answers[i] = v; Store.recordAnswer(ex.code, q.id, isOk(q, v));
+    ex.answers[i] = v; Store.recordAnswer(ex.code, q.id, isOk(q, v, ord));
   } else ex.answers[i] = ex.answers[i] === v ? undefined : v;
   if (ex.answers[i] === undefined) delete ex.answers[i];
   saveLive(); renderExamBody(true);
@@ -1359,11 +1417,15 @@ function submitExam(auto) {
   const ex = state.exam; if (ex.done) return;
   ex.done = true; clearInterval(tick); Live.del(liveKey(ex));
   const dur = Math.min((Date.now() - ex.start) / 1000, ex.limit || Infinity);
-  const rows = ex.items.map((id, i) => { const q = qOf(id).q; const a = ex.answers[i]; return { id, i, a, ok: isOk(q, a) }; });
+  const rows = ex.items.map((id, i) => {
+    const q = qOf(id).q, ord = ordOf(ex, i);
+    const a = ex.answers[i];
+    return { id, i, a, ok: isOk(q, a, ord), ...(!isIdentityOrd(ord) ? { ord } : {}) };
+  });
   if (ex.mode === 'exam') rows.forEach(r => { if (r.a != null) Store.recordAnswer(ex.code, r.id, r.ok); else Store.recordAnswer(ex.code, r.id, false); });
   const correct = rows.filter(r => r.ok).length;
   const pct = correct / rows.length * 100;
-  Store.addHistory({ ts: Date.now(), sid: ex.id, code: ex.code, set: ex.set, label: ex.label, mode: ex.mode, n: rows.length, correct, pct, dur: Math.round(dur), rows: rows.map(r => ({ id: r.id, i: r.i, a: r.a, ok: r.ok })), flags: ex.flags });
+  Store.addHistory({ ts: Date.now(), sid: ex.id, code: ex.code, set: ex.set, label: ex.label, mode: ex.mode, n: rows.length, correct, pct, dur: Math.round(dur), rows: rows.map(r => ({ id: r.id, i: r.i, a: r.a, ok: r.ok, ...(r.ord ? { ord: r.ord } : {}) })), flags: ex.flags });
   state.result = { ex, rows, correct, pct, dur, auto };
   state.filter = ex.mode === 'exam' ? 'bad' : 'all';
   go('result');
@@ -1431,7 +1493,11 @@ function coachHtml() {
 }
 async function runCoach() {
   const R = state.result, d = Data.cache[R.ex.code];
-  const bad = R.rows.filter(r => !r.ok).slice(0, 45).map(r => { const q = qOf(r.id).q; return `- ${q.q.slice(0, 160)} | ตอบที่ถูก: ${q.c[q.a - 1].slice(0, 80)}${r.a ? ' | นักศึกษาตอบ: ' + q.c[r.a - 1].slice(0, 60) : ' | ไม่ได้ตอบ'}`; }).join('\n');
+  const bad = R.rows.filter(r => !r.ok).slice(0, 45).map(r => {
+    const q = qOf(r.id).q, ord = r.ord || ordOf(R.ex, r.i), cs = choicesInOrder(q, ord);
+    const chosen = r.a && cs[r.a - 1] ? cs[r.a - 1].slice(0, 60) : '';
+    return `- ${q.q.slice(0, 160)} | ตอบที่ถูก: ${q.c[q.a - 1].slice(0, 80)}${chosen ? ' | นักศึกษาตอบ: ' + chosen : ' | ไม่ได้ตอบ'}`;
+  }).join('\n');
   const prompt = `คุณคือติวเตอร์เตรียมสอบไล่ มหาวิทยาลัยรามคำแหง กระบวนวิชา ${d.code} ${d.name}
 นักศึกษาทำได้ ${R.correct}/${R.rows.length} (${R.pct.toFixed(1)}%) เป้าหมายคือเกรด A
 นี่คือข้อที่ผิดหรือไม่ได้ตอบ:
@@ -1450,14 +1516,15 @@ ${bad}
   R.coach.loading = false; box();
 }
 function reviewItem(r) {
-  const entry = qOf(r.id), q = entry.q;
+  const entry = qOf(r.id), q = entry.q, ord = r.ord || ordOf(state.result && state.result.ex, r.i);
   const cls = r.a == null ? 'skip' : r.ok ? 'ok' : 'bad';
-  return `<details id="rv${r.i}" class="ritem ${cls}"><summary><span class="rn">${r.i + 1}</span><span class="rq">${esc(q.q)}</span><span class="small ${r.ok ? '' : 'muted'}">${r.a == null ? 'ไม่ได้ตอบ' : r.ok ? '<b style="color:var(--ok)">ถูก</b>' : `ตอบ ${r.a} · เฉลย${keyLabel(q).replace('ข้อ ', ' ')}`}</span></summary>
+  const dispC = choicesInOrder(q, ord);
+  return `<details id="rv${r.i}" class="ritem ${cls}"><summary><span class="rn">${r.i + 1}</span><span class="rq">${esc(q.q)}</span><span class="small ${r.ok ? '' : 'muted'}">${r.a == null ? 'ไม่ได้ตอบ' : r.ok ? '<b style="color:var(--ok)">ถูก</b>' : `ตอบ ${r.a} · เฉลย${keyLabel(q, ord).replace('ข้อ ', ' ')}`}</span></summary>
     <div class="rbody">${ctxHtml(entry, true)}${(q.img || []).map(src => `<img class="qimg" src="${src}" alt="ภาพประกอบโจทย์">`).join('')}
-      <div class="rch">${q.c.map((c, k) => `<div class="${isKey(q, k + 1) ? 'right' : k + 1 === r.a ? 'wrong' : ''}"><b class="mono">${k + 1}.</b><span>${esc(c)}</span></div>`).join('')}</div>
+      <div class="rch">${dispC.map((c, k) => `<div class="${isKey(q, k + 1, ord) ? 'right' : k + 1 === r.a ? 'wrong' : ''}"><b class="mono">${k + 1}.</b><span>${esc(c)}</span></div>`).join('')}</div>
       <div class="row small muted">${esc(thaiTerm(q.sid))} ข้อ ${q.n}${q.seen ? ` · <span class="chip gold">ออกซ้ำ ${q.seen} ภาค</span>` : ''}${q.mock ? ' · <span class="chip gold">ข้อสอบจำลอง</span>' : ''}${q.inf ? ' · <span class="chip">เฉลยโดยติวเตอร์</span>' : ''} ${fixChips(q)}</div>
-      ${explHtml(entry)}
-      <div data-aislot="${esc(q.id + '|' + (r.a || 0))}">${aiBlock(q, r.a)}</div>
+      ${explHtml(entry, ord)}
+      <div data-aislot="${esc(aiKey(q, r.a, ord))}">${aiBlock(q, r.a, ord)}</div>
     </div></details>`;
 }
 
@@ -1475,17 +1542,20 @@ async function openLesson(code, lid) {
   app.innerHTML = '<div class="wrap loading">กำลังเปิดบทเรียน…</div>';
   await Data.load(code); const L = await Data.loadLessons(code);
   if (!L) { go('home', { tab: 'lessons' }); return; }
-  go('lesson', { code, lid: lid || L.lessons[0].id });
+  const nextLid = lid || L.lessons[0].id;
+  const les = L.lessons.find(x => x.id === nextLid);
+  if (les && les.check) les.check.forEach(qid => { delete miniAns[qid]; delete miniOrd[qid]; });
+  go('lesson', { code, lid: nextLid });
 }
-const miniAns = {};
+const miniAns = {}, miniOrd = {};
 function miniQ(qid, k) {
   const d = Data.cache[state.code]; const e = d.byId[qid]; if (!e) return '';
-  const q = e.q, a = miniAns[qid];
-  const ch = q.c.map((c, i) => { const v = i + 1; let cls = '', tag = ''; if (a) { if (isKey(q, v)) { cls = 'right'; tag = 'เฉลย'; } else if (v === a) { cls = 'wrong'; tag = 'ที่เลือก'; } }
+  const q = e.q, a = miniAns[qid], ord = miniOrd[qid] || (miniOrd[qid] = buildChoiceOrder(q));
+  const ch = choicesInOrder(q, ord).map((c, i) => { const v = i + 1; let cls = '', tag = ''; if (a) { if (isKey(q, v, ord)) { cls = 'right'; tag = 'เฉลย'; } else if (v === a) { cls = 'wrong'; tag = 'ที่เลือก'; } }
     return `<button class="choice ${cls}" data-act="miniPick" data-q="${esc(qid)}" data-k="${k}" data-v="${v}" ${a ? 'disabled' : ''}><span class="bub">${v}</span><span>${esc(c)}</span><span class="tag">${tag}</span></button>`; }).join('');
   return `<div class="mq" id="mq${k}"><div class="small muted" style="margin-bottom:6px">${/-(EX|VOC\d+|SP\d+|MOCK\d+)$/.test(q.sid) ? '' : 'ข้อสอบจริง '}${esc(thaiTerm(q.sid))} ข้อ ${q.n}${q.seen ? ` · <span class="chip gold">ออกซ้ำ ${q.seen} ภาค</span>` : ''}</div>
     ${ctxHtml(e, !!a)}<div class="stem">${stemHtml(q)}</div><div class="choices">${ch}</div>
-    ${a ? `<div class="feedback ${isOk(q, a) ? 'ok' : 'bad'}" style="margin-top:12px"><div class="fh">${isOk(q, a) ? 'ถูกต้อง' : 'ยังไม่ถูก — เฉลย' + keyLabel(q)}${fixChips(q)}</div><div class="fb">${explHtml(e)}</div></div>` : ''}</div>`;
+    ${a ? `<div class="feedback ${isOk(q, a, ord) ? 'ok' : 'bad'}" style="margin-top:12px"><div class="fh">${isOk(q, a, ord) ? 'ถูกต้อง' : 'ยังไม่ถูก — เฉลย' + keyLabel(q, ord)}${fixChips(q)}</div><div class="fb">${explHtml(e, ord)}</div></div>` : ''}</div>`;
 }
 function viewLesson() {
   const d = Data.cache[state.code], L = Data.lessons[state.code];
